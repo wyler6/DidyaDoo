@@ -22,7 +22,7 @@ ns.CheckOrder = {
 -- Defaults. Account-wide values live in DidyaDooDB, thresholds in DidyaDooCharDB.settings
 -- (per character, because a mage and a hunter want different numbers).
 ns.Defaults = {
-    account = { sound = true, popupSeconds = 20, popupWhenAllGood = false, minimap = { hide = false, angle = 225 } },
+    account = { sound = true, popupSeconds = 20, popupWhenAllGood = false, minimap = { hide = false, angle = 225 }, debug = false },
     char = {
         enabled = { bags = true, train = true, food = true, water = true, ammo = true, repair = true, reagents = true },
         minFreeSlots = 4, warnJunk = true, minFood = 20, minWater = 20, repairPct = 70, -- minAmmo has no default: see ns.DefaultMinAmmo

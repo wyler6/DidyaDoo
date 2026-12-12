@@ -114,7 +114,20 @@ function fresh()
   }
   GetMinimapShape = nil
   UISpecialFrames = {}
-  C_Timer = { After = function(d, fn) T.timers[#T.timers + 1] = { at = T.now + d, fn = fn } end }
+  C_Timer = {
+    After = function(d, fn) T.timers[#T.timers + 1] = { at = T.now + d, fn = fn } end,
+    NewTicker = function(d, fn) T.timers[#T.timers + 1] = { at = T.now + d, fn = fn, every = d, ticker = true } end,
+  }
+  T.pos, T.zone, T.sub = { x = 0, y = 0, inst = 0 }, "Zone", ""
+  UnitPosition = function() local p = T.pos; if not p then return nil end; return p.y, p.x, 0, p.inst end
+  T.bestMap, T.mapInfo = nil, {}
+  C_Map = {
+    GetBestMapForUnit = function() return T.bestMap end,
+    GetMapInfo = function(id) return T.mapInfo[id] end,
+  }
+  GetZoneText = function() return T.zone end
+  GetSubZoneText = function() return T.sub end
+  T.at = function(x, y) if not T.pos then return end; T.pos = { x = x, y = y or 0, inst = (T.pos and T.pos.inst) or 0 } end
   GetTime = function() return T.now end
   time = os.time
   PlaySound = function() T.sounds = T.sounds + 1 end
@@ -227,6 +240,7 @@ function fresh()
       if not best then break end
       table.remove(T.timers, bi)
       if best.at > T.now then T.now = best.at end
+      if best.every then T.timers[#T.timers + 1] = { at = best.at + best.every, fn = best.fn, every = best.every, ticker = true } end
       best.fn()
     end
     T.now = target
@@ -253,13 +267,19 @@ function fresh()
   end
   T.settings = function() return DidyaDooCharDB.settings end
   T.run = function() local out = {}; for _, r in ipairs(T.ns.RunChecks()) do out[r.id] = r end; return out end
-  -- leave town: was resting, now not, wait for the timer
-  T.leave = function(rest)
-    T.resting = true; T.fire("PLAYER_UPDATE_RESTING")
-    if rest then T.advance(rest) end
-    T.resting = false; T.fire("PLAYER_UPDATE_RESTING")
+  -- leave town after using a merchant: wait `stay` seconds, then change zone, wait for the timer
+  T.leave = function(stay)
+    T.zone, T.sub = "Town", "Village"; T.at(0, 0); T.fire("MERCHANT_SHOW")
+    if stay then T.advance(stay) end
+    T.zone, T.sub = "Wilds", ""
+    T.fire("ZONE_CHANGED_NEW_AREA")
     T.advance(1.6)
   end
+  -- a town visit through a service (merchant etc.) in sub "Village"
+  T.shop = function(ev) T.zone, T.sub = "Town", "Village"; T.at(0, 0); T.fire(ev or "MERCHANT_SHOW") end
+  T.oneshots = function() local n = 0; for _, t in ipairs(T.timers) do if not t.ticker then n = n + 1 end end; return n end
+  T.debugOn = function() DidyaDooDB.debug = true; T.chat = {} end
+  T.chatHas = function(s) for _, m in ipairs(T.chat) do if m:find(s, 1, true) then return true end end; return false end
   T.framesWhere = function(pred) local o = {}; for _, f in ipairs(T.frames) do if pred(f) then o[#o + 1] = f end end; return o end
 end
 """
@@ -319,25 +339,26 @@ def lst(t):
 
 # ---------------------------------------------------------------- leaving town
 
-@case("01 login/reload while resting shows no popup")
+@case("01 login/reload never starts a visit and never warns; resting has no effect")
 def _():
     lua = boot("T.stock(); T.resting = true")
     lua.execute("T.advance(5)")
     eq(ev(lua, "T.popupShown()"), False, "after login")
-    lua.execute("T.fire('PLAYER_UPDATE_RESTING'); T.advance(5)")  # still resting: nothing
-    eq(ev(lua, "T.popupShown()"), False, "still resting")
     lua.execute("T.fire('PLAYER_ENTERING_WORLD'); T.fire('PLAYER_ENTERING_WORLD'); T.advance(5)")  # reload / zone
     eq(ev(lua, "T.popupShown()"), False, "after reload")
-    eq(ev(lua, "#T.timers"), 0, "no timer scheduled")
-    # leaving right after a reload that happened while resting does warn
-    lua.execute("T.bag(0, 16); T.resting = false; T.fire('PLAYER_UPDATE_RESTING'); T.advance(2)")
-    eq(ev(lua, "T.popupShown()"), True, "leaving after reload")
+    eq(ev(lua, "T.oneshots()"), 0, "no timer scheduled")
+    # rested, then not rested, then a long walk and a zone change with no service used: nothing
+    lua = boot("T.bag(0, 16); T.resting = true; T.zone, T.sub = 'Town', 'The Inn'")
+    lua.execute("T.advance(40); T.resting = false; T.fire('PLAYER_UPDATE_RESTING'); T.sub = 'Road'; T.at(500, 0); T.advance(10)")
+    lua.execute("T.zone = 'Wilds'; T.fire('ZONE_CHANGED_NEW_AREA'); T.at(900, 0); T.advance(10)")
+    eq(ev(lua, "T.popupShown()"), False, "no service used")
+    eq(ev(lua, "T.oneshots()"), 0, "no timer")
 
 
 @case("02a leaving town with something missed shows the popup after 1.5 s")
 def _():
     lua = boot("T.bag(0, 16)")  # no food: missed
-    lua.execute("T.resting = true; T.fire('PLAYER_UPDATE_RESTING'); T.resting = false; T.fire('PLAYER_UPDATE_RESTING')")
+    lua.execute("T.shop(); T.zone = 'Wilds'; T.fire('ZONE_CHANGED_NEW_AREA')")
     lua.execute("T.advance(1.0)")
     eq(ev(lua, "T.popupShown()"), False, "before the delay")
     lua.execute("T.advance(0.6)")
@@ -385,13 +406,15 @@ def _():
     eq(ev(lua, "T.popupShown()"), False, "Got it")
 
 
-@case("03a flicker: back in a rested area before the timer -> no popup")
+@case("03a flicker: back in the town's subzone before the timer -> no popup, visit kept")
 def _():
     lua = boot("T.bag(0, 16)")
-    lua.execute("T.resting = true; T.fire('PLAYER_UPDATE_RESTING')")
-    lua.execute("T.resting = false; T.fire('PLAYER_UPDATE_RESTING'); T.advance(0.5)")
-    lua.execute("T.resting = true; T.fire('PLAYER_UPDATE_RESTING'); T.advance(2)")
+    lua.execute("T.shop(); T.sub = 'Lowlands'; T.at(150, 0); T.advance(2.1)")  # tick: pending
+    lua.execute("T.sub = 'Village'; T.at(5, 0); T.advance(2)")
     eq(ev(lua, "T.popupShown()"), False)
+    eq(ev(lua, "T.oneshots()"), 0, "timer done")
+    lua.execute("T.sub = 'Lowlands'; T.at(300, 0); T.advance(6)")
+    eq(ev(lua, "T.popupShown()"), True, "visit was kept")
 
 
 @case("03b cooldown: second leave within 60 s is silent, later one shows")
@@ -410,6 +433,231 @@ def _():
     lua = boot("T.bag(0, 16); T.dead = true")
     lua.execute("T.leave()")
     eq(ev(lua, "T.popupShown()"), False)
+
+
+def walk_out(lua, sub="Lowlands", dist=150):
+    lua.execute("T.sub = %r; T.at(%d, 0); T.advance(4)" % (sub, dist))
+
+
+@case("04b small town, never rested: merchant, then 120 yd into another subzone -> popup")
+def _():
+    lua = boot("T.bag(0, 16)")
+    lua.execute("T.shop(); T.advance(10)")
+    eq(ev(lua, "T.popupShown()"), False, "standing at the merchant")
+    lua.execute("T.sub = 'Lowlands'; T.at(120, 0); T.advance(1.9)")  # next tick fires, then 1.5 s wait
+    eq(ev(lua, "T.popupShown()"), False, "still inside the confirm delay")
+    lua.execute("T.advance(2)")
+    eq(ev(lua, "T.popupShown()"), True, "popup after tick + delay")
+    assert "Food" in ev(lua, "T.popupText()")
+
+
+@case("04c a sub change within 100 yd is not leaving")
+def _():
+    lua = boot("T.bag(0, 16)")
+    lua.execute("T.shop(); T.sub = 'Inn'; T.at(10, 0); T.fire('ZONE_CHANGED'); T.advance(10)")
+    eq(ev(lua, "T.popupShown()"), False, "within NEAR_YARDS")
+
+
+@case("04d the town point follows the player inside the subzone")
+def _():
+    lua = boot("T.bag(0, 16)")
+    lua.execute("T.shop()")
+    for i in range(1, 11):  # 500 yd in steps of 50, staying in Village
+        lua.execute("T.at(%d, 0); T.advance(2)" % (50 * i))
+    eq(ev(lua, "T.popupShown()"), False, "walked 500 yd inside Village")
+    lua.execute("T.sub = 'Lowlands'; T.at(550, 0); T.advance(6)")
+    eq(ev(lua, "T.popupShown()"), False, "only 50 yd from the last Village point")
+    lua.execute("T.at(620, 0); T.advance(6)")  # 120 yd from (500, 0)
+    eq(ev(lua, "T.popupShown()"), True, "120 yd from the last Village point")
+
+
+@case("04e unnamed subzone: 150 yd nothing, 250 yd popup")
+def _():
+    lua = boot("T.bag(0, 16)")
+    lua.execute("T.shop(); T.sub = ''; T.at(0, 0); T.fire('MERCHANT_SHOW'); T.at(150, 0); T.advance(8)")
+    eq(ev(lua, "T.popupShown()"), False, "150 yd")
+    lua.execute("T.at(250, 0); T.advance(6)")
+    eq(ev(lua, "T.popupShown()"), True, "250 yd")
+
+
+@case("04f zone change popup needs no distance")
+def _():
+    lua = boot("T.bag(0, 16)")
+    lua.execute("T.shop(); T.zone = 'Elsewhere'; T.fire('ZONE_CHANGED_NEW_AREA'); T.advance(1.6)")
+    eq(ev(lua, "T.popupShown()"), True)
+    # an instance change alone counts as a zone change too
+    lua = boot("T.bag(0, 16)")
+    lua.execute("T.shop(); T.pos.inst = 1; T.advance(4)")
+    eq(ev(lua, "T.popupShown()"), True, "instance changed")
+
+
+@case("04g city by map ID: walking across subzones is quiet, a zone change warns")
+def _():
+    lua = boot("T.bag(0, 16); T.bestMap = 1453")
+    lua.execute("T.shop(); T.zone, T.sub = 'Stormwind City', 'Trade District'; T.fire('MERCHANT_SHOW')")
+    for i, sub in enumerate(["Old Town", "Mage Quarter", "Park", "Cathedral"], 1):
+        lua.execute("T.sub = %r; T.at(%d, 0); T.fire('ZONE_CHANGED'); T.advance(6)" % (sub, 500 * i))
+    eq(ev(lua, "T.popupShown()"), False, "500+ yd across subzones in a city")
+    lua.execute("T.zone = 'Elwynn Forest'; T.fire('ZONE_CHANGED_NEW_AREA'); T.advance(2)")
+    eq(ev(lua, "T.popupShown()"), True, "left the city")
+
+
+@case("04g2 city by name (continent map) and by parent map; C_Map nil is not a city")
+def _():
+    names = "T.bestMap = 1415; T.mapInfo = { [1415] = { name = 'Eastern Kingdoms' }, [1453] = { name = 'Stormwind City' } }; "
+    lua = boot("T.bag(0, 16); " + names)
+    lua.execute("T.zone, T.sub = 'Stormwind City', 'Keep'; T.fire('MERCHANT_SHOW'); T.sub = 'Docks'; T.at(900, 0); T.advance(8)")
+    eq(ev(lua, "T.popupShown()"), False, "city found by zone name")
+    lua.execute("T.zone = 'Westfall'; T.advance(4)")
+    eq(ev(lua, "T.popupShown()"), True)
+    # parent chain: child map 9999 -> 9998 -> 1455
+    lua = boot("T.bag(0, 16); T.bestMap = 9999; T.mapInfo = { [9999] = { name = 'Ward', parentMapID = 9998 }, [9998] = { name = 'Ward Hall', parentMapID = 1455 } }")
+    lua.execute("T.shop(); T.sub = 'Elsewhere'; T.at(900, 0); T.advance(8)")
+    eq(ev(lua, "T.popupShown()"), False, "city found through its parent")
+    # not a city: normal subzone rules
+    lua = boot("T.bag(0, 16); T.bestMap = 9999; T.mapInfo = { [9999] = { name = 'Hamlet', parentMapID = 1415 }, [1415] = { name = 'Eastern Kingdoms' } }")
+    lua.execute("T.shop(); T.sub = 'Elsewhere'; T.at(900, 0); T.advance(8)")
+    eq(ev(lua, "T.popupShown()"), True, "not in the list")
+    lua = boot("T.bag(0, 16); C_Map = nil")
+    lua.execute("T.shop(); T.sub = 'Elsewhere'; T.at(900, 0); T.advance(8)")
+    eq(ev(lua, "T.popupShown()"), True, "C_Map nil: normal rules")
+
+
+@case("04h flicker by subzone: far out of the sub, then back within the delay -> no popup, visit kept")
+def _():
+    lua = boot("T.bag(0, 16)")
+    lua.execute("T.shop(); T.sub = 'Lowlands'; T.at(150, 0); T.advance(2.1)")  # tick: pending
+    eq(ev(lua, "T.popupShown()"), False)
+    lua.execute("T.sub = 'Village'; T.at(20, 0); T.advance(1.0)")
+    eq(ev(lua, "T.popupShown()"), False, "back in the subzone")
+    lua.execute("T.zone = 'Wilds'; T.advance(4)")
+    eq(ev(lua, "T.popupShown()"), True, "visit survived the flicker")
+
+
+@case("04i PLAYER_ENTERING_WORLD clears a visit and never starts one")
+def _():
+    lua = boot("T.bag(0, 16)")
+    lua.execute("T.shop(); T.fire('PLAYER_ENTERING_WORLD'); T.sub = 'Lowlands'; T.at(900, 0); T.advance(10)")
+    eq(ev(lua, "T.popupShown()"), False, "visit cleared by the loading screen")
+    lua = boot("T.bag(0, 16); T.resting = true; T.sub = 'The Inn'")
+    lua.execute("T.advance(10); T.resting = false; T.zone = 'Wilds'; T.advance(4)")
+    eq(ev(lua, "T.popupShown()"), False, "login in town starts nothing")
+
+
+@case("04j cooldown: a second popup within 60 s is quiet, later ones warn; no anti-nag for short visits")
+def _():
+    lua = boot("T.bag(0, 16)")
+    lua.execute("T.shop(); T.zone = 'Wilds'; T.advance(4)")
+    eq(ev(lua, "T.popupShown()"), True, "first popup")
+    lua.execute("DidyaDooPopup:Hide(); T.advance(10); T.shop(); T.zone = 'Wilds'; T.advance(4)")
+    eq(ev(lua, "T.popupShown()"), False, "cooldown")
+    lua.execute("T.advance(100); T.shop(); T.advance(3); T.zone = 'Wilds'; T.advance(4)")
+    eq(ev(lua, "T.popupShown()"), True, "after the cooldown, even after a 3 s visit")
+
+
+@case("04k dead/ghost drops the visit; no popup later after reviving far away")
+def _():
+    lua = boot("T.bag(0, 16)")
+    lua.execute("T.debugOn = nil; DidyaDooDB.debug = true; T.chat = {}; T.shop(); T.dead = true; T.sub = 'Lowlands'; T.at(500, 0); T.advance(6)")
+    eq(ev(lua, "T.popupShown()"), False, "dead")
+    eq(ev(lua, "T.chatHas('Town visit dropped: dead.')"), True)
+    lua.execute("T.dead = false; T.at(2000, 0); T.advance(10)")
+    eq(ev(lua, "T.popupShown()"), False, "revived far away")
+    # dead while the confirm timer runs
+    lua = boot("T.bag(0, 16)")
+    lua.execute("T.shop(); T.sub = 'Lowlands'; T.at(500, 0); T.advance(2.1); T.dead = true; T.advance(3)")
+    eq(ev(lua, "T.popupShown()"), False, "died during the delay")
+
+
+@case("04l position unknown: sub change alone counts; unnamed sub never fires")
+def _():
+    lua = boot("T.bag(0, 16); T.pos = nil")
+    lua.execute("T.shop(); T.advance(4); T.sub = 'Lowlands'; T.advance(4)")
+    eq(ev(lua, "T.popupShown()"), True, "sub change with no position")
+    lua = boot("T.bag(0, 16); T.pos = nil")
+    lua.execute("T.shop(); T.sub = ''; T.fire('MERCHANT_SHOW'); T.advance(60)")
+    eq(ev(lua, "T.popupShown()"), False, "nothing to compare")
+
+
+@case("04m C_Map fallback gives a world position when UnitPosition is nil")
+def _():
+    setup = """T.bag(0, 16); T.pos = nil; T.wp = { 0, 0 }
+      C_Map = {
+        GetBestMapForUnit = function() return 1 end,
+        GetPlayerMapPosition = function() return {} end,
+        GetWorldPosFromMapPos = function() return 3, { GetXY = function() return T.wp[1], T.wp[2] end } end,
+      }"""
+    lua = boot(setup)
+    lua.execute("T.shop(); T.sub = 'Lowlands'; T.wp = { 60, 60 }; T.advance(6)")  # about 85 yd
+    eq(ev(lua, "T.popupShown()"), False, "within NEAR_YARDS")
+    lua.execute("T.wp = { 150, 0 }; T.advance(6)")
+    eq(ev(lua, "T.popupShown()"), True, "past NEAR_YARDS")
+    lua = boot(setup)
+    lua.execute("T.shop(); T.sub = ''; T.fire('MERCHANT_SHOW'); T.wp = { 150, 0 }; T.advance(6)")
+    eq(ev(lua, "T.popupShown()"), False, "unnamed sub 150 yd")
+    lua.execute("T.wp = { 250, 0 }; T.advance(6)")
+    eq(ev(lua, "T.popupShown()"), True, "unnamed sub 250 yd")
+    # a throwing C_Map must not break anything
+    lua = boot("T.bag(0, 16); T.pos = nil; C_Map = { GetBestMapForUnit = function() error('boom') end }")
+    lua.execute("T.shop(); T.sub = 'Lowlands'; T.advance(6)")
+    eq(ev(lua, "T.popupShown()"), True, "unknown position: sub change counts")
+
+
+@case("04n /didya debug toggles, prints state, debug lines only when on; help lists it; default off")
+def _():
+    lua = boot("T.stock()")
+    eq(ev(lua, "DidyaDooDB.debug"), False, "default")
+    lua.execute("T.shop(); T.sub = 'Lowlands'; T.at(150, 0); T.advance(6)")  # silent: debug off
+    eq(lst(ev(lua, "T.chat")), [], "no debug output when off")
+    lua = boot("T.stock()")
+    lua.execute("T.chat = {}; T.slash('debug')")
+    eq(ev(lua, "DidyaDooDB.debug"), True)
+    eq(lst(ev(lua, "T.chat")), ["|cff33ff99Didya Doo|r: Debug on.",
+                                "|cff33ff99Didya Doo|r: Not in town."])
+    lua.execute("T.chat = {}; T.shop(); T.at(30, 40); T.slash('debug'); T.slash('debug'); T.slash('debug')")
+    eq(ev(lua, "DidyaDooDB.debug"), False, "toggled off again")
+    chat = lst(ev(lua, "T.chat"))
+    eq(chat[-1], "|cff33ff99Didya Doo|r: Debug off.")
+    assert any(c.endswith("In town: Town - Village (50 yd from town point)") for c in chat), chat
+    lua.execute("T.pos = nil; T.chat = {}; T.slash('debug')")
+    chat = lst(ev(lua, "T.chat"))
+    assert chat[1].endswith("In town: Town - Village"), chat  # no yd part when position unknown
+    # debug lines
+    lua = boot("T.stock(); T.dur[1] = {10, 100}")
+    lua.execute("T.slash('debug'); T.chat = {}; T.shop(); T.sub = 'Lowlands'; T.at(150, 0); T.advance(6)")
+    for part in ("In town: Town - Village (merchant)", "Left town: left Village, 150 yd away."):
+        eq(ev(lua, "T.chatHas(%r)" % part), True, part)
+    lua = boot("T.stock()")
+    lua.execute("T.slash('debug'); T.chat = {}; T.shop(); T.sub = 'Lowlands'; T.at(150, 0); T.advance(6)")
+    eq(ev(lua, "T.chatHas('Nothing missed.')"), True)
+    lua = boot("T.bag(0, 16)")
+    lua.execute("T.slash('debug'); T.chat = {}; T.shop(); T.zone = 'Wilds'; T.advance(4); T.shop(); T.zone = 'Wilds'; T.advance(4)")
+    eq(ev(lua, "T.chatHas('No popup: shown')"), True, "cooldown reason")
+    # city visit: debug lines and state line
+    lua = boot("T.bag(0, 16); T.bestMap = 1453")
+    lua.execute("T.slash('debug'); T.chat = {}; T.zone, T.sub = 'Stormwind City', ''; T.fire('MERCHANT_SHOW')")
+    eq(ev(lua, "T.chatHas('In town: Stormwind City (merchant, city)')"), True)
+    lua.execute("T.chat = {}; T.slash('debug'); T.slash('debug')")
+    eq(ev(lua, "T.chatHas('In town: Stormwind City (city)')"), True, "state line for a city")
+    lua.execute("T.chat = {}; T.zone = 'Elwynn Forest'; T.fire('ZONE_CHANGED_NEW_AREA'); T.advance(2)")
+    eq(ev(lua, "T.chatHas('Left town: left Stormwind City.')"), True)
+    lua = boot("T.bag(0, 16)")
+    lua.execute("T.slash('debug'); T.chat = {}; T.shop(); T.dead = true; T.zone = 'Wilds'; T.fire('ZONE_CHANGED_NEW_AREA')")
+    eq(ev(lua, "T.chatHas('Town visit dropped: dead.')"), True)
+    lua.execute("T.slash('help')")
+    eq(ev(lua, "T.chatHas('/didya debug - show what the leaving-town check sees')"), True)
+
+
+@case("04o service events start a visit; /didya check is unchanged")
+def _():
+    for e in ("MERCHANT_SHOW", "TRAINER_SHOW", "TAXIMAP_OPENED", "MAIL_SHOW", "BANKFRAME_OPENED", "AUCTION_HOUSE_SHOW"):
+        lua = boot("T.bag(0, 16)")
+        lua.execute("T.shop(%r); T.zone = 'Wilds'; T.advance(4)" % e)
+        eq(ev(lua, "T.popupShown()"), True, e)
+    lua = boot("T.stock()")
+    lua.execute("T.slash('check')")
+    eq(ev(lua, "T.popupShown()"), True, "check always shows")
+    eq(ev(lua, "T.popupText()"), "All set. Have a good trip!")
 
 
 # ---------------------------------------------------------------- checks
@@ -967,26 +1215,15 @@ def _():
     eq(ev(lua, "#UISpecialFrames"), 1)
 
 
-@case("18 anti-nag: first popup needs no rest; later ones need 30 s rested; /didya check ignores both")
+@case("18 /didya check ignores the cooldown and needs no visit")
 def _():
     lua = boot("T.bag(0, 16)")
     lua.execute("T.leave(0)")
-    eq(ev(lua, "T.popupShown()"), True, "first popup of the session needs no rest")
-    lua.execute("DidyaDooPopup:Hide(); T.advance(100); T.leave(5)")
-    eq(ev(lua, "T.popupShown()"), False, "5 s rested: quiet")
-    lua.execute("T.advance(100); T.leave(29)")
-    eq(ev(lua, "T.popupShown()"), False, "29 s rested: quiet")
+    eq(ev(lua, "T.popupShown()"), True, "first popup")
+    lua.execute("DidyaDooPopup:Hide(); T.advance(5); T.leave(5)")
+    eq(ev(lua, "T.popupShown()"), False, "cooldown")
     lua.execute("T.slash('check')")
-    eq(ev(lua, "T.popupShown()"), True, "/didya check ignores the rest rule")
-    lua.execute("DidyaDooPopup:Hide(); T.advance(100); T.leave(31)")
-    eq(ev(lua, "T.popupShown()"), True, "31 s rested: shown")
-    # rested since login counts (restStart set at PLAYER_ENTERING_WORLD)
-    lua = boot("T.bag(0, 16); T.resting = true")
-    lua.execute("T.advance(40); T.resting = false; T.fire('PLAYER_UPDATE_RESTING'); T.advance(2)")
-    eq(ev(lua, "T.popupShown()"), True)
-    lua.execute("DidyaDooPopup:Hide(); T.advance(100); T.resting = true; T.fire('PLAYER_UPDATE_RESTING'); T.advance(10); "
-                "T.resting = false; T.fire('PLAYER_UPDATE_RESTING'); T.advance(2)")
-    eq(ev(lua, "T.popupShown()"), False, "second trip, only 10 s rested")
+    eq(ev(lua, "T.popupShown()"), True, "/didya check ignores the cooldown")
 
 
 @case("19 deploy.ps1 still parses: reads the .toc list, optional icon, no TalentOrder leftovers")

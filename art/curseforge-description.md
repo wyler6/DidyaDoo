@@ -1,9 +1,9 @@
 # Didya Doo
 
-"Did ya do?" When you leave a city or an inn, Didya Doo runs a short checklist and, if you missed something, shows a small popup naming it. Click **Show me** for the full checklist with the reason for each item. Made for WoW Forever.
+"Did ya do?" When you walk out of a town, Didya Doo runs a short checklist and, if you missed something, shows a small popup naming it. Click **Show me** for the full checklist with the reason for each item. Made for WoW Forever.
 
 ## Features
-- **Leave-town popup:** appears a moment after you leave a rested area, never after a login or reload inside a city. It works in combat, can play a sound and hides itself after a few seconds.
+- **Leave-town popup:** appears a moment after you walk out of a town (you are in town after using a merchant, trainer, flight master, mailbox, bank or auction house; in the six capital cities only leaving the city counts), never after a login or reload inside one. It works in combat, can play a sound and hides itself after a few seconds.
 - **Checklist window:** every check with a green check, red cross or yellow question mark and a short reason. Missed items come first.
 - **Minimap button:** left-click opens the checklist, right-click opens the settings, drag to move it. Hover it to see what is missed right now.
 - **Per-character settings:** a mage and a hunter want different numbers, so minimums are saved for each character.
@@ -28,6 +28,7 @@ A check that does not apply to your character is hidden. A check that cannot tel
 - `/didya check`: run the leaving-town check now (shows the popup even if all is well)
 - `/didya config`: open the settings
 - `/didya minimap`: show or hide the minimap button
+- `/didya debug`: show what the leaving-town check sees
 - `/didya reset`: reset the window and button positions
 - `/didya help`: list the commands
 

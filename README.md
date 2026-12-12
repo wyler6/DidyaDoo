@@ -1,6 +1,6 @@
 # Didya Doo
 
-"Did ya do?" Reminds you what you forgot to do in town. When you leave a city or an inn, Didya Doo runs a short checklist and, if something was missed, shows a small popup. Click **Show me** for the full checklist with the reason for each item.
+"Did ya do?" Reminds you what you forgot to do in town. When you walk out of a town, Didya Doo runs a short checklist and, if something was missed, shows a small popup. Click **Show me** for the full checklist with the reason for each item.
 
 For WoW Forever (Classic Era with the modern UI).
 
@@ -31,6 +31,7 @@ A round button on the minimap edge. Left-click opens the checklist, right-click 
 - `/didya config` open the settings
 - `/didya reset` reset the window and minimap button positions
 - `/didya minimap` show or hide the minimap button
+- `/didya debug` turn on or off chat messages that show what the leaving-town check sees
 - `/didya help` list the commands
 
 `/didyadoo` works too.
@@ -45,5 +46,6 @@ Esc > Options > AddOns > Didya Doo, or the Settings button in the checklist.
 
 ## Notes
 
-- The popup only appears after you have been out of the rested area for a moment, at most once a minute, and after your first popup only if you rested at least 30 seconds first. It does not appear after logging in or reloading inside a city.
+- You are "in town" after you use a merchant, trainer, flight master, mailbox, bank or auction house. The check runs when you walk out of that town's area (or change zone). In the six capital cities only leaving the city counts.
+- The popup only appears after you have been out of town for a moment, and at most once a minute. It does not appear after logging in or reloading inside a town.
 - Reagent item and spell IDs in `Data.lua` are Classic Era values. If one is wrong on your client, edit the table there.

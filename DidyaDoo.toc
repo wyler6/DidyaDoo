@@ -7,6 +7,7 @@
 ## X-Category: Quests & Leveling
 ## X-License: MIT
 ## X-Website: https://github.com/wyler6/DidyaDoo
+## X-Curse-Project-ID: 1870979
 ## SavedVariables: DidyaDooDB
 ## SavedVariablesPerCharacter: DidyaDooCharDB
 Data.lua
