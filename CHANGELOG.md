@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- Fixed: the train check listed spells you already know (Forever reports a trainer line's status in a different place). Visit your class trainer once after updating so the list is read again.
+
 ## 0.1.0
 
 - First version. When you walk out of a town (you are in town after using a merchant, trainer, flight master, mailbox, bank or auction house; in the six capital cities only leaving the city counts), Didya Doo checks bags (free slots and grey junk), unlearned class spells, food, water, ammo, durability and class reagents, and shows a small popup naming what you forgot.

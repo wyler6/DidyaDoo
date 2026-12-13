@@ -209,7 +209,13 @@ function fresh()
   end
   IsTradeskillTrainer = function() return T.trainer.tradeskill end
   GetNumTrainerServices = function() if T.trainer.empty then return 0 end; T.reads = T.reads + 1; return #visible() end
-  GetTrainerServiceInfo = function(i) local s = visible()[i]; return s.name, s.rank or "", s.category end
+  T.trainerLayout = "classic" -- "forever": name, status, icon (no rank slot); "classic": name, rank, status
+  GetTrainerServiceInfo = function(i)
+    local s = visible()[i]
+    if T.trainerLayout == "forever" then return s.name, s.category, 135893 end
+    if T.trainerLayout == "odd" then return s.name, 12345, 67890 end
+    return s.name, s.rank or "", s.category
+  end
   GetTrainerServiceLevelReq = function(i) return visible()[i].level or 0 end
   GetTrainerServiceCost = function(i) return visible()[i].cost or 0 end
   GetTrainerServiceTypeFilter = function(t) return T.trainer.filters[t] end
@@ -990,9 +996,130 @@ def _():
     eq(ev(lua, "T.run().train.state"), "ok")
 
 
+FOREVER = "T.trainerLayout = 'forever'; "
+
+
+@case("10a2 trainer scan on the Forever layout (name, status, icon): status and rank read correctly")
+def _():
+    lua = boot("T.bag(0, 16); T.trainer.filters = { available = true, unavailable = false, used = false }; " + FOREVER + CLASS)
+    lua.execute("T.fire('TRAINER_SHOW')")
+    eq(lst(ev(lua, "T.setCalls")), ["unavailable=true", "used=true", "unavailable=false", "used=false"])
+    eq(ev(lua, "DidyaDooCharDB.trainer.format"), 2)
+    spells = ev(lua, "DidyaDooCharDB.trainer.spells")
+    eq(len(list(spells.keys())), 25)
+    e = spells["Frostbolt|Rank 1"]
+    eq((e.name, e.rank, e.rankNum, e.level, e.cost, e.status, e.spellID), ("Frostbolt", "Rank 1", 1, 8, 100, "available", 116))
+    eq(spells["Frostbolt|Rank 2"].status, "unavailable")
+    eq(spells["Fire Blast|"].status, "used", "status is not the icon number")
+    eq(spells["Blizzard|"].spellID, None)
+    eq(ev(lua, "DidyaDooCharDB.trainer.blocked.Frostbolt"), True)  # unavailable at level 14 <= 20: held back
+    # Forever-style data on the Forever layout: header lines are skipped
+    lua = boot("T.bag(0, 16); " + FOREVER + CLASS)
+    lua.execute("T.trainer.filters.header = true; table.insert(T.trainer.services, 1, { name = 'Header Line', category = 'header' }); "
+                "T.fire('TRAINER_SHOW')")
+    spells = ev(lua, "DidyaDooCharDB.trainer.spells")
+    eq(spells["Header Line|"], None, "header skipped")
+    eq(len(list(spells.keys())), 25)
+
+
+@case("10a3 Classic layout: header lines are skipped too")
+def _():
+    lua = boot("T.bag(0, 16); " + CLASS)
+    lua.execute("T.trainer.filters.header = true; table.insert(T.trainer.services, 1, { name = 'Header Line', rank = '', category = 'header' }); "
+                "T.fire('TRAINER_SHOW')")
+    eq(ev(lua, "DidyaDooCharDB.trainer.spells['Header Line|']"), None)
+
+
+DEVO = """T.class = 'PALADIN'; T.level = 36; T.bag(0, 16)
+  T.trainer.services = {
+    { name = 'Devotion Aura', category = 'used', level = 0, cost = 10, spellID = 465 },
+    { name = 'Devotion Aura', category = 'used', level = 0, cost = 300, spellID = 10290 },
+    { name = 'Devotion Aura', category = 'used', level = 0, cost = 3100, spellID = 643 },
+    { name = 'Devotion Aura', category = 'used', level = 0, cost = 9000, spellID = 10291 },
+    { name = 'Devotion Aura', category = 'unavailable', level = 40, cost = 15000, spellID = 1032 },
+    { name = 'Devotion Aura', category = 'unavailable', level = 50, cost = 23000, spellID = 10292 },
+    { name = 'Devotion Aura', category = 'unavailable', level = 60, cost = 29000, spellID = 10293 },
+  }; T.fill(20)
+  T.book = { {'Devotion Aura', ''}, {'Filler1', ''} }
+  T.knownIDs[10291] = true; T.playerIDs[10291] = true
+"""
+
+
+@case("10j Forever paladin shape: learned level-0 lines are not trainable, rank labels follow cost")
+def _():
+    lua = boot(FOREVER + DEVO)
+    lua.execute("T.fire('TRAINER_SHOW')")
+    spells = ev(lua, "DidyaDooCharDB.trainer.spells")
+    for sid, rank in ((465, 1), (10290, 2), (643, 3), (10291, 4), (1032, 5), (10292, 6), (10293, 7)):
+        found = [spells[k] for k in spells.keys() if spells[k].spellID == sid]
+        eq(found[0].rank, "Rank %d" % rank, "spell %d" % sid)
+    r = ev(lua, "T.run().train")
+    eq((r.state, r.detail), ("ok", "Nothing new to train (next at level 40)"))
+    # the same data stored in a shuffled order labels the same way
+    lua.execute("T.trainer.services = { T.trainer.services[4], T.trainer.services[2], T.trainer.services[7], T.trainer.services[1],"
+                " T.trainer.services[3], T.trainer.services[6], T.trainer.services[5] }; T.fill(20); T.fire('TRAINER_CLOSED'); T.fire('TRAINER_SHOW')")
+    spells = ev(lua, "DidyaDooCharDB.trainer.spells")
+    eq([spells[k].rank for k in spells.keys() if spells[k].spellID == 643][0], "Rank 3")
+
+
+@case("10k lower rank whose ID tests false while a higher rank is 'used': not trainable; also when only 'available'")
+def _():
+    lua = boot("T.bag(0, 16); T.level = 30")
+    cache(lua, [("Flash", "Rank 1", 1, 0, 10, "available"), ("Flash", "Rank 2", 2, 0, 20, "used"),
+                ("Flash", "Rank 3", 3, 20, 30, "unavailable")])
+    eq(ev(lua, "T.run().train.state"), "missed")  # rank 3 is below player level 30 and not learned
+    lua.execute("T.level = 10")
+    eq(ev(lua, "T.run().train.detail"), "Nothing new to train (next at level 20)")
+    # two ranks 'available' at scan time, then only the higher ID becomes known
+    lua = boot("T.bag(0, 16); T.level = 30")
+    cache(lua, [("Bolt", "Rank 1", 1, 8, 10, "available"), ("Bolt", "Rank 2", 2, 14, 20, "available")])
+    lua.execute("DidyaDooCharDB.trainer.spells['Bolt|Rank 1'].spellID = 100; DidyaDooCharDB.trainer.spells['Bolt|Rank 2'].spellID = 200")
+    eq(ev(lua, "T.run().train.state"), "missed", "before training")
+    lua.execute("T.knownIDs[200] = true")
+    eq(ev(lua, "T.run().train.detail"), "Nothing new to train", "only rank 2 known: rank 1 counts as learned")
+
+
+@case("10l blocked works on the Forever layout")
+def _():
+    lua = boot(FOREVER + """T.bag(0, 16); T.level = 30
+      T.trainer.services = {
+        { name = 'Pyroblast', category = 'unavailable', level = 20, cost = 100 },
+        { name = 'Frostbolt', category = 'available', level = 8, cost = 10 },
+        { name = 'Flamestrike', category = 'unavailable', level = 40, cost = 10 } }; T.fill(20)
+      T.book = { {'Filler1', ''}, {'Filler2', ''} }""")
+    lua.execute("T.fire('TRAINER_SHOW')")
+    eq(ev(lua, "DidyaDooCharDB.trainer.blocked.Pyroblast"), True)
+    eq(ev(lua, "DidyaDooCharDB.trainer.blocked.Flamestrike"), None)
+    eq(ev(lua, "T.run().train.detail"), "1 ready: Frostbolt \u00b7 costs 10c")
+
+
+@case("10m a stale cache without format 2 is ignored (unknown) and the next scan replaces it")
+def _():
+    lua = boot("T.bag(0, 16); T.level = 30; " + CLASS)
+    lua.execute("DidyaDooCharDB.trainer = { scannedAt = 1, scanLevel = 1, blocked = {}, spells = { ['Old|Rank 1'] = "
+                "{ name = 'Old', rank = 'Rank 1', rankNum = 1, level = 0, cost = 5, status = 135893 } } }")
+    r = ev(lua, "T.run().train")
+    eq((r.state, r.detail), ("unknown", "Visit your class trainer once so I can learn its list."))
+    lua.execute("T.fire('TRAINER_SHOW')")
+    eq(ev(lua, "DidyaDooCharDB.trainer.format"), 2)
+    eq(ev(lua, "DidyaDooCharDB.trainer.spells['Old|Rank 1']"), None)
+    assert ev(lua, "T.run().train.state") != "unknown"
+
+
+@case("10n a line whose returns match neither layout is stored with status nil and does not crash")
+def _():
+    lua = boot("T.bag(0, 16); T.level = 30; T.trainerLayout = 'odd'; " + CLASS)
+    lua.execute("T.fire('TRAINER_SHOW')")
+    spells = ev(lua, "DidyaDooCharDB.trainer.spells")
+    e = spells["Fire Blast|"]
+    eq(e.status, None)
+    eq(e.rank, "")
+    ev(lua, "T.run().train")
+
+
 def cache(lua, lines):
     """lines: list of (name, rank, rankNum, level, cost, status)"""
-    code = "DidyaDooCharDB.trainer = { scannedAt = 1, scanLevel = 1, blocked = {}, spells = {} }\n"
+    code = "DidyaDooCharDB.trainer = { format = 2, scannedAt = 1, scanLevel = 1, blocked = {}, spells = {} }\n"
     for n, r, rn, lv, c, st in lines:
         code += ("DidyaDooCharDB.trainer.spells['%s|%s'] = { name='%s', rank='%s', rankNum=%d, level=%d, cost=%d, status='%s' }\n"
                  % (n, r, n, r, rn, lv, c, st))

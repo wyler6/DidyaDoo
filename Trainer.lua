@@ -80,14 +80,25 @@ function Trainer.InvalidateKnown() knownCache = nil end
 --    (a class trainer lists every rank up to level 60; weapon masters list fewer than 15) and at
 --    least MIN_KNOWN_MATCHES line names are in the player's spellbook (our own class trainer lists
 --    our known spells as "used"; pet abilities and weapon skills are not in the player spellbook).
--- 4. Learned = status "used" at scan time, or the spell ID is known (IsSpellKnown / IsPlayerSpell).
+-- 4. Return layout. Forever's GetTrainerServiceInfo(i) returns name, status, icon file ID (no rank
+--    text); Classic returns name, rank, status. readServices accepts either: status is whichever of
+--    the 2nd or 3rd return is available / unavailable / used / header (checked in that order).
+--    Learned lines report level 0 on Forever, so same-name ranks are ordered by (level, cost, spell ID):
+--    cost rises with rank. Cache format 2 holds the corrected status and rank; older caches (the
+--    status was an icon number) are ignored until the next class trainer visit.
+-- 5. Learned = status "used" at scan time, or the spell ID is known (IsSpellKnown / IsPlayerSpell,
+--    plus SUPERSEDED), or a higher rank of the same name is learned that way. On Forever the lower
+--    ranks of a spell test false with IsSpellKnown once a higher rank is learned, and ranks trained
+--    in the same visit as the scan are only known by their highest ID afterward.
 --    Lines with no spell ID fall back to the spellbook name and rank.
--- 5. Blocked. A line that is "unavailable" although the player already has its level is held back by
+-- 6. Blocked. A line that is "unavailable" although the player already has its level is held back by
 --    something else (usually a missing talent, like Pyroblast). Its NAME goes in trainer.blocked and
 --    is never reported as trainable or as "next at level". Every scan recomputes the set.
 ------------------------------------------------------------------------
 local MIN_CLASS_ENTRIES = 20
 local MIN_KNOWN_MATCHES = 2
+
+local STATUS = { available = true, unavailable = true, used = true, header = true }
 
 local function serviceSpellID(i)
     if not scanTip then
@@ -111,18 +122,26 @@ end
 local function readServices()
     local entries = {}
     for i = 1, safe(GetNumTrainerServices) or 0 do
-        local name, rank, category = safe(GetTrainerServiceInfo, i)
+        local r = { safe(GetTrainerServiceInfo, i) }
+        local name, rank, category = r[1], "", nil
+        if STATUS[r[2]] then
+            category = r[2] -- Forever: name, status, icon
+        elseif STATUS[r[3]] then
+            category, rank = r[3], r[2] or "" -- Classic: name, rank, status
+        end
+        if type(rank) ~= "string" then rank = "" end
         if name and category ~= "header" then
             local level = tonumber((safe(GetTrainerServiceLevelReq, i))) or 0
             local cost = tonumber((safe(GetTrainerServiceCost, i))) or 0
-            entries[#entries + 1] = { name = name, rank = rank or "", level = level, cost = cost,
+            entries[#entries + 1] = { name = name, rank = rank, level = level, cost = cost,
                                       status = category, spellID = serviceSpellID(i) }
         end
     end
     return entries
 end
 
--- With no rank text, ranks of one spell look identical. Number them by level (lowest = rank 1)
+-- With no rank text, ranks of one spell look identical. Number them by level, then cost, then spell ID
+-- (lowest = rank 1; learned lines report level 0 on Forever)
 -- and label them "Rank N": display and unique keys only; learned-ness uses spell IDs.
 local function fixRanks(entries)
     local groups = {}
@@ -135,7 +154,11 @@ local function fixRanks(entries)
     end
     for _, g in pairs(groups) do
         if #g > 1 then
-            table.sort(g, function(a, b) return a.level < b.level end)
+            table.sort(g, function(a, b)
+                if a.level ~= b.level then return a.level < b.level end
+                if a.cost ~= b.cost then return a.cost < b.cost end
+                return (a.spellID or math.huge) < (b.spellID or math.huge)
+            end)
             for n, e in ipairs(g) do
                 if e.rankNum == 0 then e.rankNum = n; e.rank = "Rank " .. n end
             end
@@ -180,13 +203,13 @@ function Trainer.Scan()
     end
     local db = DidyaDooCharDB
     if type(db) ~= "table" then return false end
-    db.trainer = { scannedAt = (time and time()) or 0, scanLevel = level, blocked = blocked, spells = spells }
+    db.trainer = { format = 2, scannedAt = (time and time()) or 0, scanLevel = level, blocked = blocked, spells = spells }
     return true
 end
 
 function Trainer.HasCache()
     local t = DidyaDooCharDB and DidyaDooCharDB.trainer
-    return type(t) == "table" and type(t.spells) == "table"
+    return type(t) == "table" and t.format == 2 and type(t.spells) == "table"
 end
 
 -- Spells the spellbook drops once a later spell is learned: id -> the later spell's id
@@ -219,11 +242,20 @@ function Trainer.Trainable()
     local blocked = t.blocked or {}
     local known = Trainer.Known()
     local level = safe(UnitLevel, "player") or 0
+    -- Highest rank per name that is learned directly; any lower rank counts as learned too.
+    local maxLearned = {}
+    for _, e in pairs(t.spells) do
+        if (e.rankNum or 0) > 0 and (e.status == "used" or (e.spellID and spellKnownByID(e.spellID)))
+            and (e.rankNum > (maxLearned[e.name] or 0)) then
+            maxLearned[e.name] = e.rankNum
+        end
+    end
     for _, e in pairs(t.spells) do
         -- A blocked name hides only ranks the trainer did not offer. A rank that was "available" at
         -- the visit is still reported: if ranks must be trained in order, the next one is "available"
         -- while the one after it is "unavailable" at a level already reached.
-        if not (blocked[e.name] and e.status ~= "available") and not isLearned(e, known) then
+        if not (blocked[e.name] and e.status ~= "available") and not isLearned(e, known)
+            and not ((e.rankNum or 0) > 0 and (e.rankNum < (maxLearned[e.name] or 0))) then
             if (e.level or 0) <= level then
                 list[#list + 1] = e
                 cost = cost + (e.cost or 0)
