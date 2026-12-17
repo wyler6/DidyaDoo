@@ -79,8 +79,16 @@ local ITEMS = {
   [217] = { name = "Bread L45", quality = 1, price = 1, spell = "Food", minLevel = 45 },
   [202] = { name = "Healing Potion", quality = 1, price = 9, spell = "Healing Potion" },
   [203] = { name = "Conjured Feast", quality = 1, price = 1, spell = "Refreshment", minLevel = 20 },
-  [300] = { name = "Rough Arrow", quality = 1, price = 1, class = 6, sub = 2 },
-  [301] = { name = "Rough Bullet", quality = 1, price = 1, class = 6, sub = 3 },
+  [300] = { name = "Rough Arrow", quality = 1, price = 1, class = 6, sub = 2, minLevel = 10 },
+  [301] = { name = "Rough Bullet", quality = 1, price = 1, class = 6, sub = 3, minLevel = 10 },
+  [302] = { name = "Starter Arrow", quality = 1, price = 1, class = 6, sub = 2, minLevel = 0 },
+  [303] = { name = "Sharp Arrow", quality = 1, price = 1, class = 6, sub = 2, minLevel = 10 },
+  [304] = { name = "Razor Arrow", quality = 1, price = 1, class = 6, sub = 2, minLevel = 25 },
+  [305] = { name = "Jagged Arrow", quality = 1, price = 1, class = 6, sub = 2, minLevel = 40 },
+  [306] = { name = "Solid Shot", quality = 1, price = 1, class = 6, sub = 3, minLevel = 25 },
+  [307] = { name = "Heavy Shot", quality = 1, price = 1, class = 6, sub = 3, minLevel = 10 },
+  [308] = { name = "Accurate Slug", quality = 1, price = 1, class = 6, sub = 3, minLevel = 40 },
+  [218] = { name = "Water L0", quality = 1, price = 1, spell = "Drink", minLevel = 0 },
   [400] = { name = "Short Bow", quality = 1, price = 1, class = 2, sub = 2 },
   [401] = { name = "Rifle", quality = 1, price = 1, class = 2, sub = 3 },
   [402] = { name = "Wand", quality = 1, price = 1, class = 2, sub = 19 },
@@ -723,14 +731,14 @@ def _():
 MID = " · "
 
 
-@case("06c level 36: only min level 35+ counts, the rest shows as too low-level")
+@case("06c level 36: only min level 35..36 counts, the rest shows as too low-level or too high-level")
 def _():
     lua = boot("T.level = 36; T.bag(0, 16); T.put(0,1,210,10); T.put(0,2,212,7); T.put(0,3,213,8); T.put(0,4,214,6)")
     r = ev(lua, "T.run().water")
-    eq((r.state, r.detail), ("missed", "14 / 20" + MID + "17 too low-level"))
-    lua.execute("T.put(0,5,213,10)")
+    eq((r.state, r.detail), ("missed", "8 / 20" + MID + "17 too low-level" + MID + "6 too high-level"))
+    lua.execute("T.put(0,5,213,12)")
     r = ev(lua, "T.run().water")
-    eq((r.state, r.detail), ("ok", "24 / 20" + MID + "17 too low-level"))
+    eq((r.state, r.detail), ("ok", "20 / 20" + MID + "17 too low-level" + MID + "6 too high-level"))
 
 
 @case("06d an uncached item (no GetItemInfo) counts")
@@ -762,6 +770,27 @@ def _():
     lua = boot("T.level = 50; T.bag(0, 16); T.put(0,1,216,30); T.put(0,2,217,12)")
     r = ev(lua, "T.run().food")
     eq((r.state, r.detail), ("missed", "12 / 20" + MID + "30 too low-level"))
+
+
+@case("06i level 30: a min 35 drink is too high-level and not counted")
+def _():
+    lua = boot("T.level = 30; T.bag(0, 16); T.put(0,1,212,10); T.put(0,2,213,8)")
+    r = ev(lua, "T.run().water")
+    eq((r.state, r.detail), ("missed", "10 / 20" + MID + "8 too high-level"))
+
+
+@case("06j level 2: a min 0 drink counts (tier 0)")
+def _():
+    lua = boot("T.level = 2; T.bag(0, 16); T.put(0,1,218,5)")
+    eq(ev(lua, "T.run().water.detail"), "5 / 20")
+
+
+@case("06k level unknown: everything counts")
+def _():
+    lua = boot("T.level = nil; T.bag(0, 16); T.put(0,1,210,10); T.put(0,2,214,6); T.put(0,3,300,5)")
+    eq(ev(lua, "T.run().water.detail"), "16 / 20")
+    lua = boot("T.level = nil; T.class = 'HUNTER'; T.equip[18] = 400; T.bag(0, 16); T.put(0,1,300,5); T.put(0,2,305,7)")
+    eq(ev(lua, "T.run().ammo.detail"), "12 / 1000 \u00b7 none equipped")
 
 
 @case("06h a fresh character defaults forLevel to true")
@@ -801,6 +830,38 @@ def _():
     eq(ev(lua, "T.run().ammo.state"), "na")
     lua = boot("T.class = 'HUNTER'; T.equip[18] = 400; T.bag(0, 16)")  # bow, no ammo anywhere: no note
     eq(ev(lua, "T.run().ammo.detail"), "0 / 1000")
+
+
+@case("07d ammo level 30, bow: min 25 counts, 10 too low-level, 40 too high-level, then none equipped")
+def _():
+    lua = boot("T.level = 30; T.class = 'HUNTER'; T.equip[18] = 400; T.bag(0, 16); T.put(0,1,304,100); T.put(0,2,303,50); T.put(0,3,305,20)")
+    r = ev(lua, "T.run().ammo")
+    eq((r.state, r.detail), ("missed", "100 / 1000" + MID + "50 too low-level" + MID + "20 too high-level" + MID + "none equipped"))
+    lua.execute("T.settings().minAmmo = 100; T.equip[0] = 304")
+    r = ev(lua, "T.run().ammo")
+    eq((r.state, r.detail), ("ok", "100 / 100" + MID + "50 too low-level" + MID + "20 too high-level"))
+
+
+@case("07e ammo level 30, gun: bullets follow the same rule")
+def _():
+    lua = boot("T.level = 30; T.class = 'HUNTER'; T.equip[18] = 401; T.equip[0] = 306; T.bag(0, 16); T.put(0,1,306,60); T.put(0,2,307,40); T.put(0,3,308,10)")
+    r = ev(lua, "T.run().ammo")
+    eq((r.label, r.state, r.detail), ("Bullets", "missed", "60 / 1000" + MID + "40 too low-level" + MID + "10 too high-level"))
+
+
+@case("07f ammo level 5: a min level 0 arrow counts (tier 0); level 10 makes it too low-level")
+def _():
+    lua = boot("T.level = 5; T.class = 'HUNTER'; T.equip[18] = 400; T.equip[0] = 302; T.bag(0, 16); T.put(0,1,302,30)")
+    eq(ev(lua, "T.run().ammo.detail"), "30 / 1000")
+    lua.execute("T.level = 10")
+    eq(ev(lua, "T.run().ammo.detail"), "0 / 1000" + MID + "30 too low-level")
+
+
+@case("07g ammo with forLevel off: everything counts, no level suffix")
+def _():
+    lua = boot("T.level = 30; T.class = 'HUNTER'; T.equip[18] = 400; T.equip[0] = 304; T.bag(0, 16); T.put(0,1,304,100); T.put(0,2,303,50); T.put(0,3,305,20)")
+    lua.execute("T.settings().forLevel = false")
+    eq(ev(lua, "T.run().ammo.detail"), "170 / 1000")
 
 
 @case("07c minAmmo default: 1000 hunter, 200 others, explicit value wins and is the only thing saved")

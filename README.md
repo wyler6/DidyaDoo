@@ -10,9 +10,9 @@ For WoW Forever (Classic Era with the modern UI).
 |---|---|
 | Bags | Fewer free general-purpose bag slots than your minimum (quivers and special bags do not count), or you carry grey junk that can be sold |
 | Train spells | Your class trainer has spells or ranks your level allows that you have not learned |
-| Food | Fewer food items than your minimum. Only food right for your level counts (vendor tiers 1, 5, 15, 25, 35, 45); lower-level food is shown as "too low-level". Turn this off in Settings |
+| Food | Fewer food items than your minimum. Only food right for your level counts (vendor tiers 1, 5, 15, 25, 35, 45); lower-level food is shown as "too low-level" and food above your level as "too high-level". Turn this off in Settings |
 | Water | Same as food, for drinks (mana users only) |
-| Ammo | Fewer arrows or bullets than your minimum: 1000 for hunters, 200 for everyone else (only with a bow, crossbow or gun) |
+| Ammo | Fewer arrows or bullets than your minimum: 1000 for hunters, 200 for everyone else (only with a bow, crossbow or gun). Only ammo right for your level counts (vendor tiers 1, 10, 25, 40); lower or higher level ammo is shown as "too low-level" or "too high-level". Same Settings option as food |
 | Repair | Your most damaged item is below your repair percent |
 | Reagents | A reagent for a spell you know is below its minimum (mage, priest, paladin, shaman, druid, rogue, warlock) |
 

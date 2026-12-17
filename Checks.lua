@@ -132,18 +132,38 @@ end
 -- food / water: by the spell the item uses, not by item ID, so every conjured or bought
 -- food counts. Names are localized by asking the client for spells 433 (Food), 430 (Drink).
 ------------------------------------------------------------------------
--- Vendor food and water come in tiers by required level. With the "for my level" setting an item
--- counts only if its required level is at least the player's tier (the highest tier <= level),
--- so conjured or higher-level items count and starter food at level 60 does not.
-local FOOD_TIERS = { 1, 5, 15, 25, 35, 45 }
-local function playerTier()
+-- Vendor food, water and ammo come in tiers by required level. With the "for my level" setting an
+-- item counts only if its required level is at least the player's tier (the highest tier <= level)
+-- and not above the player's level, so conjured or higher-level items the player can use count,
+-- starter food at level 60 does not, and items the player cannot use yet do not.
+-- Tiers start at 0 on purpose: starter items can report required level 0.
+local FOOD_TIERS = { 0, 5, 15, 25, 35, 45 }
+local AMMO_TIERS = { 0, 10, 25, 40 }
+
+-- Returns a level context for the "for my level" rule, or nil if the level is unknown (all items ok).
+local function levelRule(tiers)
     local level = safe(UnitLevel, "player")
-    if type(level) ~= "number" or level < 1 then return 1 end
-    local tier = 1
-    for _, t in ipairs(FOOD_TIERS) do
+    if type(level) ~= "number" or level < 1 then return nil end
+    local tier = 0
+    for _, t in ipairs(tiers) do
         if t <= level then tier = t end
     end
-    return tier
+    return { level = level, tier = tier }
+end
+
+-- "ok", "low" (below the tier) or "high" (above the player's level) for a required level.
+local function levelFit(rule, minLevel)
+    if not rule or type(minLevel) ~= "number" then return "ok" end -- unknown: benefit of the doubt
+    if minLevel > rule.level then return "high" end
+    if minLevel < rule.tier then return "low" end
+    return "ok"
+end
+
+local function levelSuffix(low, high)
+    local s = ""
+    if low > 0 then s = s .. " \194\183 " .. low .. " too low-level" end
+    if high > 0 then s = s .. " \194\183 " .. high .. " too high-level" end
+    return s
 end
 
 local function consumableCheck(settings, spellID, want, noun)
@@ -154,29 +174,29 @@ local function consumableCheck(settings, spellID, want, noun)
     end
     if not any then return { state = "unknown", detail = "Spell names not available yet." } end
     local forLevel = opt(settings, "forLevel") ~= false
-    local tier = forLevel and playerTier()
-    local total, tooLow, cache, minCache = 0, 0, {}, {}
+    local rule = forLevel and levelRule(FOOD_TIERS)
+    local total, tooLow, tooHigh, cache, minCache = 0, 0, 0, {}, {}
     forEachBagItem(function(info)
         local id = info.itemID
         local sn = cache[id]
         if sn == nil then sn = itemSpell(id) or false; cache[id] = sn end -- nil for uncached items: just not counted
         if sn and names[sn] then
             local n = info.stackCount or 1
-            local low = false
-            if forLevel then
+            local fit = "ok"
+            if rule then
                 local minLevel = minCache[id]
                 if minLevel == nil then
                     minLevel = select(5, itemInfo(info.hyperlink or id)) or false
                     minCache[id] = minLevel
                 end
-                -- not a number (item not cached by the client): benefit of the doubt, it counts
-                low = type(minLevel) == "number" and minLevel < tier
+                fit = levelFit(rule, minLevel)
             end
-            if low then tooLow = tooLow + n else total = total + n end
+            if fit == "low" then tooLow = tooLow + n
+            elseif fit == "high" then tooHigh = tooHigh + n
+            else total = total + n end
         end
     end)
-    local detail = total .. " / " .. want
-    if tooLow > 0 then detail = detail .. " \194\183 " .. tooLow .. " too low-level" end
+    local detail = total .. " / " .. want .. levelSuffix(tooLow, tooHigh)
     return { state = total < want and "missed" or "ok", detail = detail }
 end
 
@@ -198,14 +218,32 @@ local function ammoCheck(settings)
     local kind = class == 2 and ns.AmmoFor[sub]
     if not kind then return { state = "na", detail = "" } end -- wand, thrown, etc.
 
-    local total = 0
+    local rule = opt(settings, "forLevel") ~= false and levelRule(AMMO_TIERS)
+    local total, tooLow, tooHigh, minCache = 0, 0, 0, {}
+    local anyAmmo = false
     forEachBagItem(function(info) -- all bags, including quivers and ammo pouches
         local _, _, _, _, _, c, s = itemInstant(info.itemID)
-        if c == ns.AMMO_CLASS and s == kind.sub then total = total + (info.stackCount or 1) end
+        if c == ns.AMMO_CLASS and s == kind.sub then
+            local n = info.stackCount or 1
+            anyAmmo = true
+            local fit = "ok"
+            if rule then
+                local id = info.itemID
+                local minLevel = minCache[id]
+                if minLevel == nil then
+                    minLevel = select(5, itemInfo(info.hyperlink or id)) or false
+                    minCache[id] = minLevel
+                end
+                fit = levelFit(rule, minLevel)
+            end
+            if fit == "low" then tooLow = tooLow + n
+            elseif fit == "high" then tooHigh = tooHigh + n
+            else total = total + n end
+        end
     end)
     local want = opt(settings, "minAmmo")
-    local detail = total .. " / " .. want
-    if total > 0 and not safe(GetInventoryItemID, "player", INVSLOT_AMMO or 0) then
+    local detail = total .. " / " .. want .. levelSuffix(tooLow, tooHigh)
+    if anyAmmo and not safe(GetInventoryItemID, "player", INVSLOT_AMMO or 0) then
         detail = detail .. " \194\183 none equipped"
     end
     return { state = total < want and "missed" or "ok", detail = detail, label = kind.label }

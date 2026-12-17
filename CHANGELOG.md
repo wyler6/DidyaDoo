@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Ammo now follows the same level rule as food and water (vendor tiers 1, 10, 25, 40). Lower-level ammo shows as 'too low-level'.
+- Fixed: food, water or ammo you are not high enough level to use no longer counts; it shows as 'too high-level'.
+- The setting is now 'Only count food, water and ammo for my level'.
+
 ## 0.2.0
 
 - Food and water only count when they're right for your level (the vendor tier at or below your level: 1, 5, 15, 25, 35, 45). Lower-level ones are shown as 'too low-level'. Turn it off in Settings with 'Only count food and water for my level'.

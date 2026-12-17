@@ -12,9 +12,9 @@
 ## What it checks
 - **Bags:** fewer than 4 free general bag slots (quivers and special bags do not count), or grey junk you can sell.
 - **Train spells:** your class trainer has spells or ranks your level allows that you have not learned.
-- **Food:** fewer than 20 that are right for your level (vendor tiers 1, 5, 15, 25, 35, 45; lower-level food shows as "too low-level"; can be turned off in Settings).
+- **Food:** fewer than 20 that are right for your level (vendor tiers 1, 5, 15, 25, 35, 45; lower-level food shows as "too low-level", food above your level as "too high-level"; can be turned off in Settings).
 - **Water:** same rule, fewer than 20 (mana users only).
-- **Ammo:** fewer than 1000 for hunters, 200 for everyone else (only with a bow, crossbow or gun; arrows or bullets to match).
+- **Ammo:** fewer than 1000 for hunters, 200 for everyone else (only with a bow, crossbow or gun; arrows or bullets to match). Only ammo right for your level counts (vendor tiers 1, 10, 25, 40), under the same Settings option as food and water.
 - **Repair:** your most damaged item is below 70%.
 - **Reagents:** a reagent for a spell you know is low (mage, priest, paladin, shaman, druid, rogue, warlock).
 

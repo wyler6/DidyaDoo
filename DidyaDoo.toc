@@ -2,7 +2,7 @@
 ## Title: Didya Doo
 ## IconTexture: Interface\AddOns\DidyaDoo\Media\icon
 ## Notes: Reminds you what you forgot to do in town: sell junk, train spells, restock food, water, ammo and reagents, and repair.
-## Version: 0.2.0
+## Version: 0.3.0
 ## Author: wyler6
 ## X-Category: Quests & Leveling
 ## X-License: MIT
