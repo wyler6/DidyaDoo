@@ -25,7 +25,7 @@ ns.Defaults = {
     account = { sound = true, popupSeconds = 20, popupWhenAllGood = false, minimap = { hide = false, angle = 225 }, debug = false },
     char = {
         enabled = { bags = true, train = true, food = true, water = true, ammo = true, repair = true, reagents = true },
-        minFreeSlots = 4, warnJunk = true, minFood = 20, minWater = 20, repairPct = 70, -- minAmmo has no default: see ns.DefaultMinAmmo
+        minFreeSlots = 4, warnJunk = true, minFood = 20, minWater = 20, forLevel = true, repairPct = 70, -- minAmmo has no default: see ns.DefaultMinAmmo
         reagentMin = {},
     },
 }

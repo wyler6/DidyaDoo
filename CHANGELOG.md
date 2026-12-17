@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0
+
+- Food and water only count when they're right for your level (the vendor tier at or below your level: 1, 5, 15, 25, 35, 45). Lower-level ones are shown as 'too low-level'. Turn it off in Settings with 'Only count food and water for my level'.
+
 ## 0.1.1
 
 - Fixed: the train check listed spells you already know (Forever reports a trainer line's status in a different place). Visit your class trainer once after updating so the list is read again.

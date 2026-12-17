@@ -132,6 +132,20 @@ end
 -- food / water: by the spell the item uses, not by item ID, so every conjured or bought
 -- food counts. Names are localized by asking the client for spells 433 (Food), 430 (Drink).
 ------------------------------------------------------------------------
+-- Vendor food and water come in tiers by required level. With the "for my level" setting an item
+-- counts only if its required level is at least the player's tier (the highest tier <= level),
+-- so conjured or higher-level items count and starter food at level 60 does not.
+local FOOD_TIERS = { 1, 5, 15, 25, 35, 45 }
+local function playerTier()
+    local level = safe(UnitLevel, "player")
+    if type(level) ~= "number" or level < 1 then return 1 end
+    local tier = 1
+    for _, t in ipairs(FOOD_TIERS) do
+        if t <= level then tier = t end
+    end
+    return tier
+end
+
 local function consumableCheck(settings, spellID, want, noun)
     local names, any = {}, false
     for _, id in ipairs({ spellID, 43180 }) do -- 43180 = Refreshment (counts for both)
@@ -139,14 +153,31 @@ local function consumableCheck(settings, spellID, want, noun)
         if n then names[n] = true; any = true end
     end
     if not any then return { state = "unknown", detail = "Spell names not available yet." } end
-    local total, cache = 0, {}
+    local forLevel = opt(settings, "forLevel") ~= false
+    local tier = forLevel and playerTier()
+    local total, tooLow, cache, minCache = 0, 0, {}, {}
     forEachBagItem(function(info)
         local id = info.itemID
         local sn = cache[id]
         if sn == nil then sn = itemSpell(id) or false; cache[id] = sn end -- nil for uncached items: just not counted
-        if sn and names[sn] then total = total + (info.stackCount or 1) end
+        if sn and names[sn] then
+            local n = info.stackCount or 1
+            local low = false
+            if forLevel then
+                local minLevel = minCache[id]
+                if minLevel == nil then
+                    minLevel = select(5, itemInfo(info.hyperlink or id)) or false
+                    minCache[id] = minLevel
+                end
+                -- not a number (item not cached by the client): benefit of the doubt, it counts
+                low = type(minLevel) == "number" and minLevel < tier
+            end
+            if low then tooLow = tooLow + n else total = total + n end
+        end
     end)
-    return { state = total < want and "missed" or "ok", detail = total .. " / " .. want }
+    local detail = total .. " / " .. want
+    if tooLow > 0 then detail = detail .. " \194\183 " .. tooLow .. " too low-level" end
+    return { state = total < want and "missed" or "ok", detail = detail }
 end
 
 local function foodCheck(settings) return consumableCheck(settings, 433, opt(settings, "minFood"), "food") end

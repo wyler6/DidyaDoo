@@ -85,6 +85,7 @@ local function build()
     addCheck(canvas, RX, y, "Warn about grey junk", function() return set().warnJunk end, function(v) set().warnJunk = v end); y = y + ROW
     addNumber(canvas, RX, y, "Food", 0, 9999, function() return set().minFood end, function(n) set().minFood = n end); y = y + ROW
     addNumber(canvas, RX, y, "Water", 0, 9999, function() return set().minWater end, function(n) set().minWater = n end); y = y + ROW
+    addCheck(canvas, RX, y, "Only count food and water for my level", function() return set().forLevel end, function(v) set().forLevel = v end); y = y + ROW
     addNumber(canvas, RX, y, "Ammo", 0, 99999, function() return set().minAmmo or ns.DefaultMinAmmo() end, function(n) set().minAmmo = n end); y = y + ROW
     addNumber(canvas, RX, y, "Repair below %", 0, 100, function() return set().repairPct end, function(n) set().repairPct = n end); y = y + ROW + 12
 

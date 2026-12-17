@@ -67,10 +67,18 @@ local ITEMS = {
   [100] = { name = "Grey Fang", quality = 0, price = 5 },
   [101] = { name = "Grey Worthless", quality = 0, price = 0, noValue = true },
   [102] = { name = "Grey Zero", quality = 0, price = 0 },
-  [200] = { name = "Bread", quality = 1, price = 1, spell = "Food" },
-  [201] = { name = "Spring Water", quality = 1, price = 1, spell = "Drink" },
+  [200] = { name = "Bread", quality = 1, price = 1, spell = "Food", minLevel = 20 },
+  [201] = { name = "Spring Water", quality = 1, price = 1, spell = "Drink", minLevel = 20 },
+  [210] = { name = "Water L1", quality = 1, price = 1, spell = "Drink", minLevel = 1 },
+  [211] = { name = "Water L5", quality = 1, price = 1, spell = "Drink", minLevel = 5 },
+  [212] = { name = "Water L25", quality = 1, price = 1, spell = "Drink", minLevel = 25 },
+  [213] = { name = "Water L35", quality = 1, price = 1, spell = "Drink", minLevel = 35 },
+  [214] = { name = "Water L55", quality = 1, price = 1, spell = "Drink", minLevel = 55 },
+  [215] = { name = "Water Uncached", quality = 1, price = 1, spell = "Drink", uncached = true },
+  [216] = { name = "Bread L1", quality = 1, price = 1, spell = "Food", minLevel = 1 },
+  [217] = { name = "Bread L45", quality = 1, price = 1, spell = "Food", minLevel = 45 },
   [202] = { name = "Healing Potion", quality = 1, price = 9, spell = "Healing Potion" },
-  [203] = { name = "Conjured Feast", quality = 1, price = 1, spell = "Refreshment" },
+  [203] = { name = "Conjured Feast", quality = 1, price = 1, spell = "Refreshment", minLevel = 20 },
   [300] = { name = "Rough Arrow", quality = 1, price = 1, class = 6, sub = 2 },
   [301] = { name = "Rough Bullet", quality = 1, price = 1, class = 6, sub = 3 },
   [400] = { name = "Short Bow", quality = 1, price = 1, class = 2, sub = 2 },
@@ -161,8 +169,8 @@ function fresh()
   }
   C_Item = {
     GetItemInfo = function(x)
-      local id = idOf(x); local d = ITEMS[id]; if not d then return nil end
-      return d.name, "item:" .. id, d.quality, 1, 1, "t", "s", 20, "", 1, d.price
+      local id = idOf(x); local d = ITEMS[id]; if not d or d.uncached then return nil end
+      return d.name, "item:" .. id, d.quality, 1, d.minLevel or 1, "t", "s", 20, "", 1, d.price
     end,
     GetItemInfoInstant = function(x)
       local id = idOf(x); local d = ITEMS[id]; if not d then return nil end
@@ -710,6 +718,56 @@ def _():
     eq(r["food"].detail, "40 / 20")
     lua.execute("T.settings().minFood = 50")
     eq(ev(lua, "T.run().food.state"), "missed")
+
+
+MID = " · "
+
+
+@case("06c level 36: only min level 35+ counts, the rest shows as too low-level")
+def _():
+    lua = boot("T.level = 36; T.bag(0, 16); T.put(0,1,210,10); T.put(0,2,212,7); T.put(0,3,213,8); T.put(0,4,214,6)")
+    r = ev(lua, "T.run().water")
+    eq((r.state, r.detail), ("missed", "14 / 20" + MID + "17 too low-level"))
+    lua.execute("T.put(0,5,213,10)")
+    r = ev(lua, "T.run().water")
+    eq((r.state, r.detail), ("ok", "24 / 20" + MID + "17 too low-level"))
+
+
+@case("06d an uncached item (no GetItemInfo) counts")
+def _():
+    lua = boot("T.level = 36; T.bag(0, 16); T.put(0,1,215,25)")
+    r = ev(lua, "T.run().water")
+    eq((r.state, r.detail), ("ok", "25 / 20"))
+
+
+@case("06e forLevel off: everything counts, no suffix")
+def _():
+    lua = boot("T.level = 36; T.bag(0, 16); T.put(0,1,210,10); T.put(0,2,212,7); T.put(0,3,213,8)")
+    eq(ev(lua, "T.settings().forLevel"), True)
+    lua.execute("T.settings().forLevel = false")
+    r = ev(lua, "T.run().water")
+    eq((r.state, r.detail), ("ok", "25 / 20"))
+
+
+@case("06f tiers: level 10 is tier 5, level 3 is tier 1")
+def _():
+    lua = boot("T.level = 10; T.bag(0, 16); T.put(0,1,210,4); T.put(0,2,211,6)")
+    eq(ev(lua, "T.run().water.detail"), "6 / 20" + MID + "4 too low-level")
+    lua = boot("T.level = 3; T.bag(0, 16); T.put(0,1,210,4)")
+    eq(ev(lua, "T.run().water.detail"), "4 / 20")
+
+
+@case("06g food follows the same level rule")
+def _():
+    lua = boot("T.level = 50; T.bag(0, 16); T.put(0,1,216,30); T.put(0,2,217,12)")
+    r = ev(lua, "T.run().food")
+    eq((r.state, r.detail), ("missed", "12 / 20" + MID + "30 too low-level"))
+
+
+@case("06h a fresh character defaults forLevel to true")
+def _():
+    lua = boot("")
+    eq(ev(lua, "T.settings().forLevel"), True)
 
 
 @case("06b water is na without mana; food unknown when spell names are missing")
