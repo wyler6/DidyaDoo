@@ -46,6 +46,25 @@ ns.AmmoFor = {
     [3]  = { sub = 3, label = "Bullets" },
 }
 
+-- Mage-conjured water and food (Classic Era item IDs; 3772 and 1487 confirmed on Forever).
+-- They are never "too low-level", see Checks.lua.
+ns.Conjured = {
+    [5350]  = true, -- Conjured Water
+    [2288]  = true, -- Conjured Fresh Water
+    [2136]  = true, -- Conjured Purified Water
+    [3772]  = true, -- Conjured Spring Water
+    [8077]  = true, -- Conjured Mineral Water
+    [8078]  = true, -- Conjured Sparkling Water
+    [8079]  = true, -- Conjured Crystal Water
+    [5349]  = true, -- Conjured Muffin
+    [1113]  = true, -- Conjured Bread
+    [1114]  = true, -- Conjured Rye
+    [1487]  = true, -- Conjured Pumpernickel
+    [8075]  = true, -- Conjured Sourdough
+    [8076]  = true, -- Conjured Sweet Roll
+    [22895] = true, -- Conjured Cinnamon Roll
+}
+
 -- Reagents by class token. Edit freely: each entry is only required when the player knows ANY of
 -- its spells, and the count is the sum of all listed items.
 -- NOTE: item and spell IDs are Classic Era values. WoW Forever may differ; fix them here if a

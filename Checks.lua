@@ -137,6 +137,8 @@ end
 -- and not above the player's level, so conjured or higher-level items the player can use count,
 -- starter food at level 60 does not, and items the player cannot use yet do not.
 -- Tiers start at 0 on purpose: starter items can report required level 0.
+-- Mage-conjured food and water (ns.Conjured) are the exception: they always count, whatever the
+-- player's level, and are left out only when above it (they cannot be used yet).
 local FOOD_TIERS = { 0, 5, 15, 25, 35, 45 }
 local AMMO_TIERS = { 0, 10, 25, 40 }
 
@@ -190,6 +192,7 @@ local function consumableCheck(settings, spellID, want, noun)
                     minCache[id] = minLevel
                 end
                 fit = levelFit(rule, minLevel)
+                if fit == "low" and ns.Conjured[id] then fit = "ok" end
             end
             if fit == "low" then tooLow = tooLow + n
             elseif fit == "high" then tooHigh = tooHigh + n

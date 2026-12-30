@@ -93,6 +93,12 @@ local ITEMS = {
   [401] = { name = "Rifle", quality = 1, price = 1, class = 2, sub = 3 },
   [402] = { name = "Wand", quality = 1, price = 1, class = 2, sub = 19 },
   [403] = { name = "Crossbow", quality = 1, price = 1, class = 2, sub = 18 },
+  [5350] = { name = "Conjured Water", quality = 1, price = 0, spell = "Drink", minLevel = 1 },
+  [2288] = { name = "Conjured Fresh Water", quality = 1, price = 0, spell = "Drink", minLevel = 5 },
+  [3772] = { name = "Conjured Spring Water", quality = 1, price = 0, spell = "Drink", minLevel = 25 },
+  [8077] = { name = "Conjured Mineral Water", quality = 1, price = 0, spell = "Drink", minLevel = 35 },
+  [8078] = { name = "Conjured Sparkling Water", quality = 1, price = 0, spell = "Drink", minLevel = 45 },
+  [1487] = { name = "Conjured Pumpernickel", quality = 1, price = 0, spell = "Food", minLevel = 25 },
   [17020] = { name = "Arcane Powder", quality = 1, price = 1 },
 }
 local function idOf(x) if type(x) == "number" then return x end; return tonumber(tostring(x):match("%d+")) end
@@ -791,6 +797,49 @@ def _():
     eq(ev(lua, "T.run().water.detail"), "16 / 20")
     lua = boot("T.level = nil; T.class = 'HUNTER'; T.equip[18] = 400; T.bag(0, 16); T.put(0,1,300,5); T.put(0,2,305,7)")
     eq(ev(lua, "T.run().ammo.detail"), "12 / 1000 \u00b7 none equipped")
+
+
+@case("06l level 38: conjured level 25 water counts, a vendor level 25 drink is still too low-level")
+def _():
+    lua = boot("T.level = 38; T.bag(0, 16); T.put(0,1,3772,20); T.put(0,2,212,7)")
+    r = ev(lua, "T.run().water")
+    eq((r.state, r.detail), ("ok", "20 / 20" + MID + "7 too low-level"))
+
+
+@case("06m level 38: conjured level 5 water counts")
+def _():
+    lua = boot("T.level = 38; T.bag(0, 16); T.put(0,1,2288,20)")
+    r = ev(lua, "T.run().water")
+    eq((r.state, r.detail), ("ok", "20 / 20"))
+
+
+@case("06n level 60: conjured level 1 and level 45 water count")
+def _():
+    lua = boot("T.level = 60; T.bag(0, 16); T.put(0,1,5350,9); T.put(0,2,8078,11)")
+    r = ev(lua, "T.run().water")
+    eq((r.state, r.detail), ("ok", "20 / 20"))
+
+
+@case("06o level 38: Conjured Pumpernickel counts as food")
+def _():
+    lua = boot("T.level = 38; T.bag(0, 16); T.put(0,1,1487,20)")
+    r = ev(lua, "T.run().food")
+    eq((r.state, r.detail), ("ok", "20 / 20"))
+
+
+@case("06p level 30: conjured level 35 water is too high-level")
+def _():
+    lua = boot("T.level = 30; T.bag(0, 16); T.put(0,1,8077,20)")
+    r = ev(lua, "T.run().water")
+    eq((r.state, r.detail), ("missed", "0 / 20" + MID + "20 too high-level"))
+
+
+@case("06q forLevel off: conjured water and food count at any level")
+def _():
+    lua = boot("T.level = 3; T.bag(0, 16); T.put(0,1,2288,10); T.put(0,2,8078,10); T.put(0,3,1487,20)")
+    lua.execute("T.settings().forLevel = false")
+    eq(ev(lua, "T.run().water.detail"), "20 / 20")
+    eq(ev(lua, "T.run().food.detail"), "20 / 20")
 
 
 @case("06h a fresh character defaults forLevel to true")

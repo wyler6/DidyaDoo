@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- Fixed: conjured food and water always count, whatever your level (it used to show as too low-level). Only conjured items above your level, which you can't use yet, are left out.
+
 ## 0.3.0
 
 - Ammo now follows the same level rule as food and water (vendor tiers 1, 10, 25, 40). Lower-level ammo shows as 'too low-level'.
